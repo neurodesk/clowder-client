@@ -1,0 +1,288 @@
+.jp-ClowderPanel {
+  background: var(--jp-layout-color0);
+  color: var(--jp-ui-font-color1);
+  overflow: auto;
+  font-family: var(--jp-ui-font-family);
+  font-size: var(--jp-ui-font-size1);
+}
+
+.jp-Clowder-container {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 20px 24px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.jp-Clowder-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  border-bottom: 1px solid var(--jp-border-color2);
+  padding-bottom: 12px;
+}
+
+.jp-Clowder-title {
+  margin: 0 0 4px;
+  font-size: 1.35em;
+  font-weight: 600;
+  color: var(--jp-ui-font-color0);
+}
+
+.jp-Clowder-subtitle {
+  margin: 0;
+  color: var(--jp-ui-font-color2);
+  font-size: 0.92em;
+}
+
+.jp-Clowder-card {
+  background: var(--jp-layout-color1);
+  border: 1px solid var(--jp-border-color2);
+  border-radius: 6px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.jp-Clowder-cardTitle {
+  margin: 0;
+  font-size: 1.05em;
+  font-weight: 600;
+  color: var(--jp-ui-font-color0);
+}
+
+.jp-Clowder-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.jp-Clowder-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 180px;
+  flex: 1 1 220px;
+}
+
+.jp-Clowder-field label {
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--jp-ui-font-color2);
+}
+
+.jp-Clowder-input,
+.jp-Clowder-select {
+  background: var(--jp-input-background);
+  color: var(--jp-ui-font-color1);
+  border: 1px solid var(--jp-input-border-color);
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-size: 0.95em;
+}
+
+.jp-Clowder-btn {
+  background: var(--jp-layout-color2);
+  color: var(--jp-ui-font-color1);
+  border: 1px solid var(--jp-border-color1);
+  border-radius: 4px;
+  padding: 6px 12px;
+  font-size: 0.92em;
+  cursor: pointer;
+}
+
+.jp-Clowder-btn:hover:not(:disabled) {
+  background: var(--jp-layout-color3);
+}
+
+.jp-Clowder-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.jp-Clowder-btnPrimary {
+  background: var(--jp-brand-color1);
+  color: var(--jp-ui-inverse-font-color1);
+  border-color: var(--jp-brand-color1);
+}
+
+.jp-Clowder-btnPrimary:hover:not(:disabled) {
+  background: var(--jp-brand-color0);
+}
+
+.jp-Clowder-btnDanger {
+  background: var(--jp-error-color1);
+  color: var(--jp-ui-inverse-font-color1);
+  border-color: var(--jp-error-color1);
+}
+
+.jp-Clowder-tabs {
+  display: flex;
+  gap: 6px;
+  border-bottom: 1px solid var(--jp-border-color2);
+  padding-bottom: 8px;
+}
+
+.jp-Clowder-tab {
+  background: transparent;
+  color: var(--jp-ui-font-color2);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 6px 14px;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.jp-Clowder-tab.is-active {
+  background: var(--jp-layout-color2);
+  color: var(--jp-ui-font-color0);
+  border-color: var(--jp-border-color1);
+  font-weight: 600;
+}
+
+.jp-Clowder-banner {
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 0.92em;
+  border: 1px solid var(--jp-border-color2);
+  background: var(--jp-layout-color2);
+}
+
+.jp-Clowder-banner.is-ok {
+  border-color: var(--jp-success-color1);
+}
+
+.jp-Clowder-banner.is-error {
+  border-color: var(--jp-error-color1);
+  color: var(--jp-error-color0);
+}
+
+.jp-Clowder-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+@media (max-width: 820px) {
+  .jp-Clowder-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.jp-Clowder-list {
+  border: 1px solid var(--jp-border-color2);
+  border-radius: 4px;
+  max-height: 290px;
+  overflow: auto;
+  background: var(--jp-layout-color0);
+}
+
+.jp-Clowder-listItem {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--jp-border-color3);
+  cursor: pointer;
+}
+
+.jp-Clowder-listItem:last-child {
+  border-bottom: none;
+}
+
+.jp-Clowder-listItem:hover {
+  background: var(--jp-layout-color2);
+}
+
+.jp-Clowder-listItem.is-selected {
+  background: var(--jp-brand-color3);
+}
+
+.jp-Clowder-mono {
+  font-family: var(--jp-code-font-family);
+  font-size: 0.86em;
+}
+
+.jp-Clowder-muted {
+  color: var(--jp-ui-font-color2);
+  font-size: 0.88em;
+}
+
+.jp-Clowder-checkboxes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+}
+
+.jp-Clowder-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9em;
+  cursor: pointer;
+}
+
+.jp-Clowder-job {
+  border: 1px solid var(--jp-border-color2);
+  border-radius: 4px;
+  padding: 10px 12px;
+  background: var(--jp-layout-color0);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.jp-Clowder-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.8em;
+  font-weight: 600;
+  text-transform: uppercase;
+  background: var(--jp-layout-color2);
+  border: 1px solid var(--jp-border-color1);
+}
+
+.jp-Clowder-badge.is-running {
+  border-color: var(--jp-brand-color1);
+  color: var(--jp-brand-color1);
+}
+
+.jp-Clowder-badge.is-completed {
+  border-color: var(--jp-success-color1);
+  color: var(--jp-success-color0);
+}
+
+.jp-Clowder-badge.is-failed {
+  border-color: var(--jp-error-color1);
+  color: var(--jp-error-color0);
+}
+
+.jp-Clowder-badge.is-cancelled {
+  border-color: var(--jp-warn-color1);
+  color: var(--jp-warn-color0);
+}
+
+.jp-Clowder-errorList {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 0.86em;
+  color: var(--jp-error-color0);
+}
+
+.jp-Clowder-codeHint {
+  background: var(--jp-layout-color0);
+  border: 1px solid var(--jp-border-color2);
+  border-radius: 4px;
+  padding: 6px 10px;
+  font-family: var(--jp-code-font-family);
+  font-size: 0.85em;
+  overflow-x: auto;
+}

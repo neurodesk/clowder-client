@@ -1,0 +1,24 @@
+{
+  "title": "Clowder Data Sync",
+  "description": "Settings for the Clowder v1/v2 Data Sync panel in JupyterLab.",
+  "type": "object",
+  "properties": {
+    "defaultPullWorkers": {
+      "type": "integer",
+      "title": "Default concurrent pull workers",
+      "description": "Number of concurrent file downloads when pulling a Clowder dataset (1-8).",
+      "minimum": 1,
+      "maximum": 8,
+      "default": 4
+    },
+    "defaultPushWorkers": {
+      "type": "integer",
+      "title": "Default concurrent push workers",
+      "description": "Number of concurrent file uploads when pushing to a Clowder dataset (1-4).",
+      "minimum": 1,
+      "maximum": 4,
+      "default": 2
+    }
+  },
+  "additionalProperties": false
+}
