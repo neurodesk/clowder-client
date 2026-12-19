@@ -122,6 +122,40 @@ class ClowderJobsUnitTests(unittest.IsolatedAsyncioTestCase):
                     handlers._resolve_workspace_path(bad, root, label="dest")
                 self.assertEqual(ctx.exception.status_code, 400, bad)
 
+    async def test_pull_job_is_completed_only_after_zarr_detection(self) -> None:
+        import jupyterlab_clowder.jobs as jobs
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            mgr = TransferJobManager(max_concurrent=1, max_history=5, timeout_seconds=30.0)
+            seen: list[str] = []
+
+            def detect(root_dir: Path, dest_dir: Path) -> list[str]:
+                seen.extend(j["status"] for j in mgr.list_jobs())
+                return ["ds/img.zarr"]
+
+            original = jobs._detect_zarr_paths
+            jobs._detect_zarr_paths = detect
+            try:
+                job = await mgr.start_job(
+                    operation="pull",
+                    profile="demo",
+                    dataset_label="ds",
+                    local_rel_path="ds",
+                    local_abs_path=root / "ds",
+                    root_dir=root,
+                    dry_run=False,
+                    argv=[sys.executable, "-c", 'print(\'{"ok": true}\')'],
+                    cwd=root,
+                )
+                assert job._task is not None
+                await job._task
+            finally:
+                jobs._detect_zarr_paths = original
+            self.assertEqual(seen, ["running"])
+            self.assertEqual(job.status, "completed")
+            self.assertEqual(job.zarr_paths, ["ds/img.zarr"])
+
     async def test_job_manager_lifecycle_overlap_spawn_error_truncation_and_cancel(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

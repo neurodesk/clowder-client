@@ -431,9 +431,12 @@ class TransferJobManager:
             return
 
         if proc.returncode == 0 and parsed is not None and parsed.get("ok", True):
-            job.status = "completed"
-            if job.operation == "pull" and not job.dry_run:
-                job.zarr_paths = await asyncio.to_thread(_detect_zarr_paths, root_dir, local_abs_path)
+            # Pollers stop at "completed", so the detected paths are set first.
+            try:
+                if job.operation == "pull" and not job.dry_run:
+                    job.zarr_paths = await asyncio.to_thread(_detect_zarr_paths, root_dir, local_abs_path)
+            finally:
+                job.status = "completed"
         else:
             job.status = "failed"
             if parsed and isinstance(parsed.get("error"), str):
