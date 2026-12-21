@@ -692,7 +692,7 @@ class JobCancelHandler(_BaseClowderHandler):
 
 def setup_handlers(server_app: Any) -> None:
     web_app = server_app.web_app
-    base_url = web_app.settings["base_url"]
+    base_url = re.escape(web_app.settings["base_url"])
     handlers = [
         (url_path_join(base_url, "clowder/api/profiles"), ProfilesHandler),
         (url_path_join(base_url, "clowder/api/check"), CheckHandler),
