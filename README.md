@@ -24,7 +24,7 @@ from a container.
 `build.sh` needs [uv](https://docs.astral.sh/uv/) and Node, and builds both packages into `dist/`.
 
 ```sh
-uv run --with . python -m unittest discover tests   # the command
+uv run --no-project --with-editable . python -m unittest discover tests   # the command
 ./build.sh && panel/tests/run.sh                    # the panel, on a JupyterLab server
 ```
 

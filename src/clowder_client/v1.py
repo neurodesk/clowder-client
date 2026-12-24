@@ -60,22 +60,8 @@ class ClowderV1Client(ClowderAdapter):
             path = f"/collections/{validate_resource_id(collection_id, 'collection id')}/datasets"
             return [self._dataset(item) for item in self._get_items(path)][:limit]
 
-        # /api/datasets pages by date. In upstream Clowder v1 Datasets.scala,
-        # `listAccess(d, nextPage=(w=="a"), ...)`: `when=a` asks for the next (older) page.
-        found: dict[str, Dataset] = {}
-        cursor: dict[str, str] = {}
-        while len(found) < limit:
-            known = len(found)
-            page = [
-                self._dataset(item)
-                for item in self._get_items("/datasets", limit=min(500, limit - known), **cursor)
-            ]
-            for dataset in page:
-                found.setdefault(dataset.id, dataset)
-            if len(found) == known or page[-1].created in (None, "", cursor.get("date")):
-                break
-            cursor = {"when": "a", "date": page[-1].created}
-        return list(found.values())[:limit]
+        # The server returns up to `limit` datasets, with no cap of its own.
+        return [self._dataset(item) for item in self._get_items("/datasets", limit=limit)][:limit]
 
     def create_dataset(
         self,

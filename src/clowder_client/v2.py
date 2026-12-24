@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from .adapter import ClowderAdapter, optional_str, parse_int
-from .errors import ApiError
+from .errors import ApiError, AuthError
 from .models import Dataset, Group, RemoteFile
 from .paths import sanitize_rel_path, sanitize_segment, validate_resource_id
 
@@ -88,8 +88,8 @@ class ClowderV2Client(ClowderAdapter):
     def list_dataset_folders(self, dataset_id: str) -> dict[str, str]:
         """Walk the folder tree and map folder ids to paths.
 
-        Paths come from each folder's ``parent_folder``, so servers that ignore
-        the ``parent_folder`` filter and return every folder give the same tree.
+        Servers leave ``parent_folder`` out of the listing, so it defaults to the
+        folder that was asked for.
         """
         ds_id = validate_resource_id(dataset_id, "dataset id")
         folders: dict[str, tuple[str, str | None]] = {}
@@ -99,7 +99,7 @@ class ClowderV2Client(ClowderAdapter):
             for item in self._paginate(f"/datasets/{ds_id}/folders", **params):
                 fid = validate_resource_id(str(item["id"]), "folder id")
                 if fid not in folders:
-                    folders[fid] = (sanitize_segment(str(item.get("name") or "")), item.get("parent_folder"))
+                    folders[fid] = (sanitize_segment(str(item.get("name") or "")), item.get("parent_folder", parent))
                     pending.append(fid)
 
         def path_of(fid: str | None) -> str:
@@ -167,4 +167,9 @@ class ClowderV2Client(ClowderAdapter):
     ) -> RemoteFile:
         params = {"dataset_id": validate_resource_id(dataset_id, "dataset id")}
         path = f"/files/{validate_resource_id(file_id, 'file id')}"
-        return self._upload("PUT", path, local_path, params=params, content_type=content_type)
+        try:
+            return self._upload("PUT", path, local_path, params=params, content_type=content_type)
+        except AuthError as exc:
+            if not self.transport.profile.api_key:
+                raise
+            raise AuthError(f"{exc}. Clowder v2 can require a token (--token-stdin) to replace a file.") from exc
