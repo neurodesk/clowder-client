@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Checks jupyterlab-clowder the way JupyterLab reaches it: through the
-notebook server under a nested base_url. Called by the component's test.sh and
-by its image test (components/jupyterlab-clowder/tests/).
+notebook server under a nested base_url. Called by run.sh.
 
-    jupyterlab-clowder-check.py <base url> <token> <workspace_root>
+    server_check.py <base url> <token> <workspace_root>
 
 Standard library only. Verifies:
 - federated extension bundle & settings schema are served by JupyterLab
