@@ -19,8 +19,14 @@ run the same command again to fetch the rest.
 The panel looks for `clowder` on `PATH`. Set `CLOWDER_COMMAND` to run it another way, such as
 from a container.
 
-## Tests
+## Development
+
+`build.sh` needs [uv](https://docs.astral.sh/uv/) and Node, and builds both packages into `dist/`.
 
 ```sh
-uv run --with . python -m unittest discover tests
+uv run --with . python -m unittest discover tests   # the command
+./build.sh && panel/tests/run.sh                    # the panel, on a JupyterLab server
 ```
+
+To release, set the new version in `src/clowder_client/__init__.py` and `panel/pyproject.toml`,
+merge, then push a matching tag such as `v0.1.0`. The packages are attached to the GitHub release.
