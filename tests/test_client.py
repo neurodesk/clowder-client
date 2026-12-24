@@ -1,4 +1,4 @@
-"""Offline unit and mock-server integration tests for components/clowder."""
+"""Offline unit and mock-server tests."""
 
 from __future__ import annotations
 
@@ -18,36 +18,25 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-# Support running both from the repository checkout and inside the container.
-_CANDIDATE_LIBS = (
-    Path("/opt/clowder/lib"),
-    Path(__file__).resolve().parent / "rootfs" / "opt" / "clowder" / "lib",
-)
-for _lib in _CANDIDATE_LIBS:
-    if (_lib / "clowder_sync").is_dir():
-        if str(_lib) not in sys.path:
-            sys.path.insert(0, str(_lib))
-        break
-
-import clowder_cli  # noqa: E402
-import clowder_sync.sync as sync_mod  # noqa: E402
-from clowder_sync.client import create_client  # noqa: E402
-from clowder_sync.config import (  # noqa: E402
+from clowder_client import cli as clowder_cli
+import clowder_client.sync as sync_mod
+from clowder_client.client import create_client
+from clowder_client.config import (
     add_or_update_profile,
     load_store,
     normalize_url,
     profiles_file,
     resolve_profile,
 )
-from clowder_sync.errors import ApiError, AuthError, ConfigError, PathSafetyError, redact_secrets  # noqa: E402
-from clowder_sync.models import Profile  # noqa: E402
-from clowder_sync.paths import (  # noqa: E402
+from clowder_client.errors import ApiError, AuthError, ConfigError, PathSafetyError, redact_secrets
+from clowder_client.models import Profile
+from clowder_client.paths import (
     create_zip64_archive,
     safe_extract_zip,
     safe_join_under,
     validate_resource_id,
 )
-from clowder_sync.sync import pull_dataset, push_dataset  # noqa: E402
+from clowder_client.sync import pull_dataset, push_dataset
 
 
 def _parse_multipart(content_type: str, body: bytes) -> dict[str, tuple[str, str, bytes]]:

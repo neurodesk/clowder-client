@@ -10,14 +10,7 @@ import tempfile
 import types
 import unittest
 
-_CANDIDATES = (Path("/opt/jupyterlab-clowder/lib"), Path(__file__).resolve().parent)
-for _c in _CANDIDATES:
-    if (_c / "jupyterlab_clowder").is_dir():
-        if str(_c) not in sys.path:
-            sys.path.insert(0, str(_c))
-        break
-
-from jupyterlab_clowder.jobs import (  # noqa: E402
+from jupyterlab_clowder.jobs import (
     JobConflictError,
     TransferJobManager,
     _detect_zarr_paths,

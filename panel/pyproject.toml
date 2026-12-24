@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jupyterlab-clowder"
+version = "0.1.0"
+description = "JupyterLab panel for Clowder datasets, using the clowder command"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = ["jupyter-server>=2"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["jupyterlab_clowder"]
+
+[tool.hatch.build.targets.wheel.shared-data]
+"labextension/labextension" = "share/jupyter/labextensions/jupyterlab-clowder"
+"jupyter-config" = "etc/jupyter/jupyter_server_config.d"

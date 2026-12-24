@@ -1,4 +1,4 @@
-"""Thin, dual-version Clowder v1 and v2 CLI client for scidesktop."""
+"""Command-line client for Clowder v1 and v2 servers."""
 
 from __future__ import annotations
 

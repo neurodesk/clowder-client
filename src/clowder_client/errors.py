@@ -1,4 +1,4 @@
-"""Typed exceptions and secret redaction helpers for clowder_sync."""
+"""Typed exceptions and secret redaction helpers for clowder_client."""
 
 from __future__ import annotations
 

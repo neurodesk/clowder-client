@@ -8,6 +8,7 @@ import os
 import re
 import stat
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Mapping
 from urllib.parse import urlparse
@@ -64,85 +65,58 @@ def normalize_api_version(version: str | None) -> str | None:
 
 
 def _normalize_ca_bundle(ca_bundle: str | None) -> str | None:
-    if ca_bundle is None:
-        return None
-    cleaned = ca_bundle.strip()
-    if not cleaned:
-        return None
-    return str(Path(cleaned).expanduser().resolve())
+    cleaned = (ca_bundle or "").strip()
+    return str(Path(cleaned).expanduser().resolve()) if cleaned else None
+
+
+def _first(*values: Any) -> Any:
+    """Return the first value that is set."""
+    return next((value for value in values if value is not None), None)
+
+
+def _xdg_dir(environ: Mapping[str, str] | None, variable: str, default: str) -> Path:
+    env = os.environ if environ is None else environ
+    base = env.get(variable, "").strip()
+    home = env.get("HOME", "").strip() or Path.home()
+    return (Path(base) if base else Path(home, default)) / "clowder"
 
 
 def config_dir(environ: Mapping[str, str] | None = None) -> Path:
-    env = environ if environ is not None else os.environ
-    xdg = env.get("XDG_CONFIG_HOME", "").strip()
-    if xdg:
-        return Path(xdg) / "clowder"
-    home = env.get("HOME", "").strip()
-    if home:
-        return Path(home) / ".config" / "clowder"
-    return Path.home() / ".config" / "clowder"
+    return _xdg_dir(environ, "XDG_CONFIG_HOME", ".config")
 
 
 def cache_dir(environ: Mapping[str, str] | None = None) -> Path:
-    env = environ if environ is not None else os.environ
-    xdg = env.get("XDG_CACHE_HOME", "").strip()
-    if xdg:
-        return Path(xdg) / "clowder"
-    home = env.get("HOME", "").strip()
-    if home:
-        return Path(home) / ".cache" / "clowder"
-    return Path.home() / ".cache" / "clowder"
+    return _xdg_dir(environ, "XDG_CACHE_HOME", ".cache")
 
 
 def profiles_file(environ: Mapping[str, str] | None = None) -> Path:
     return config_dir(environ) / "profiles.json"
 
 
-def _check_private_stat(st: os.stat_result, path: Path) -> None:
-    if not stat.S_ISREG(st.st_mode):
-        raise ConfigError(f"Credentials path is not a regular file: {path}")
-    uid = os.getuid()
-    if st.st_uid != uid:
-        raise ConfigError(
-            f"Refusing to read {path}: owned by UID {st.st_uid}, current UID is {uid}."
-        )
-    if st.st_mode & 0o077:
-        raise ConfigError(
-            f"Refusing to read {path}: permissions {oct(stat.S_IMODE(st.st_mode))} are too open "
-            "(must be 0600)."
-        )
-
-
 def _read_private_text(path: Path) -> str | None:
-    """Open credentials with O_NOFOLLOW and verify ownership/mode on the open descriptor."""
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    """Read credentials, refusing symlinks and files others own or can access."""
     try:
-        fd = os.open(path, flags)
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     except FileNotFoundError:
         return None
     except OSError as exc:
         if exc.errno == errno.ELOOP:
             raise ConfigError(f"Refusing to read symlinked credentials file: {path}") from exc
         raise ConfigError(f"Failed to open credentials file {path}: {exc}") from exc
-    try:
+    with os.fdopen(fd, encoding="utf-8") as fh:
         st = os.fstat(fd)
-        _check_private_stat(st, path)
-        with os.fdopen(fd, "r", encoding="utf-8") as fh:
-            fd = -1
-            return fh.read()
-    finally:
-        if fd >= 0:
-            os.close(fd)
-
-
-def _verify_private_file(path: Path) -> None:
-    try:
-        st = os.lstat(path)
-    except FileNotFoundError:
-        return
-    if stat.S_ISLNK(st.st_mode):
-        raise ConfigError(f"Refusing to use symlinked credentials file: {path}")
-    _check_private_stat(st, path)
+        if not stat.S_ISREG(st.st_mode):
+            raise ConfigError(f"Credentials path is not a regular file: {path}")
+        if st.st_uid != os.getuid():
+            raise ConfigError(
+                f"Refusing to read {path}: owned by UID {st.st_uid}, current UID is {os.getuid()}."
+            )
+        if st.st_mode & 0o077:
+            raise ConfigError(
+                f"Refusing to read {path}: permissions {oct(stat.S_IMODE(st.st_mode))} are too open "
+                "(must be 0600)."
+            )
+        return fh.read()
 
 
 def _ensure_private_dir(directory: Path) -> None:
@@ -150,10 +124,9 @@ def _ensure_private_dir(directory: Path) -> None:
     st = os.lstat(directory)
     if stat.S_ISLNK(st.st_mode):
         raise ConfigError(f"Refusing to use symlinked config directory: {directory}")
-    uid = os.getuid()
-    if st.st_uid != uid:
+    if st.st_uid != os.getuid():
         raise ConfigError(
-            f"Refusing to write to {directory}: owned by UID {st.st_uid}, current UID is {uid}."
+            f"Refusing to write to {directory}: owned by UID {st.st_uid}, current UID is {os.getuid()}."
         )
     if st.st_mode & 0o077:
         os.chmod(directory, 0o700)
@@ -170,183 +143,106 @@ def load_store(environ: Mapping[str, str] | None = None) -> dict[str, Any]:
         raise ConfigError(f"Failed to parse profiles file {path}: {exc}") from exc
     if not isinstance(data, dict) or not isinstance(data.get("profiles", {}), dict):
         raise ConfigError(f"Corrupt profiles file {path}: expected JSON object with 'profiles'.")
-    return {
-        "default": data.get("default"),
-        "profiles": dict(data.get("profiles", {})),
-    }
+    return {"default": data.get("default"), "profiles": data.get("profiles", {})}
 
 
-def save_store(store: dict[str, Any], environ: Mapping[str, str] | None = None) -> Path:
+def _save_store(store: dict[str, Any], environ: Mapping[str, str] | None) -> None:
+    """Replace the profiles file that ``load_store`` has already checked."""
     path = profiles_file(environ)
     _ensure_private_dir(path.parent)
-    if path.exists() or path.is_symlink():
-        _verify_private_file(path)
-
-    payload = (json.dumps(store, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    tmp_path: Path | None = None
+    fd, tmp = tempfile.mkstemp(prefix=".profiles.", suffix=".tmp", dir=path.parent)  # mode 0600
     try:
-        for _ in range(32):
-            candidate = path.parent / f".profiles.{os.getpid()}.{os.urandom(6).hex()}.tmp"
-            try:
-                fd = os.open(
-                    candidate,
-                    os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-                    0o600,
-                )
-            except FileExistsError:
-                continue
-            tmp_path = candidate
-            try:
-                os.fchmod(fd, 0o600)
-                os.write(fd, payload)
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-            break
-        if tmp_path is None:
-            raise ConfigError(f"Could not allocate temporary file in {path.parent}")
-        os.replace(tmp_path, path)
-        os.chmod(path, 0o600)
-        tmp_path = None
-    finally:
-        if tmp_path is not None:
-            tmp_path.unlink(missing_ok=True)
-    return path
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(store, indent=2, sort_keys=True) + "\n")
+            fh.flush()
+            os.fsync(fd)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def add_or_update_profile(
     *,
     name: str,
     url: str,
-    api_version: str | None = None,
-    api_key: str | None = None,
-    token: str | None = None,
-    legacy_key_param: bool | None = None,
-    ca_bundle: str | None = None,
-    allow_http: bool | None = None,
-    timeout: float | None = None,
     set_default: bool = False,
     environ: Mapping[str, str] | None = None,
+    **settings: Any,
 ) -> Profile:
-    """Create or update a profile in XDG storage (never persists insecure=True)."""
+    """Create a profile, or change the given settings of an existing one."""
     validate_profile_name(name)
     store = load_store(environ)
-    existing = store["profiles"].get(name, {})
-
-    eff_allow_http = (
-        bool(allow_http) if allow_http is not None else bool(existing.get("allow_http", False))
-    )
-    norm_url = normalize_url(url, allow_http=eff_allow_http)
-    norm_ver = (
-        normalize_api_version(api_version)
-        if api_version is not None
-        else normalize_api_version(existing.get("api_version"))
-    )
-    eff_legacy = (
-        bool(legacy_key_param)
-        if legacy_key_param is not None
-        else bool(existing.get("legacy_key_param", False))
-    )
-    eff_ca = (
-        _normalize_ca_bundle(ca_bundle)
-        if ca_bundle is not None
-        else existing.get("ca_bundle")
-    )
-    eff_timeout = (
-        float(timeout)
-        if timeout is not None
-        else float(existing.get("timeout", 600.0))
-    )
-
-    entry: dict[str, Any] = {
-        "url": norm_url,
-        "api_version": norm_ver,
-        "legacy_key_param": eff_legacy,
-        "ca_bundle": eff_ca,
-        "allow_http": eff_allow_http,
-        "timeout": eff_timeout,
+    entry = {
+        "api_version": None,
+        "legacy_key_param": False,
+        "ca_bundle": None,
+        "allow_http": False,
+        "timeout": 600.0,
+        **store["profiles"].get(name, {}),
+        **{key: value for key, value in settings.items() if value is not None},
     }
-    if api_key is not None:
-        entry["api_key"] = api_key
-    elif "api_key" in existing:
-        entry["api_key"] = existing["api_key"]
-    if token is not None:
-        entry["token"] = token
-    elif "token" in existing:
-        entry["token"] = existing["token"]
-
+    entry["url"] = normalize_url(url, allow_http=entry["allow_http"])
+    entry["api_version"] = normalize_api_version(entry["api_version"])
+    entry["ca_bundle"] = _normalize_ca_bundle(entry["ca_bundle"])
     store["profiles"][name] = entry
-    if set_default or not store.get("default"):
+    if set_default or not store["default"]:
         store["default"] = name
-    save_store(store, environ)
+    _save_store(store, environ)
     return _entry_to_profile(name, entry)
 
 
-def update_profile_version(
-    name: str, api_version: str, environ: Mapping[str, str] | None = None
-) -> bool:
-    """Persist detected API version into an existing saved profile."""
-    norm_ver = normalize_api_version(api_version)
-    if norm_ver is None:
-        return False
+def update_profile_version(name: str, api_version: str, environ: Mapping[str, str] | None = None) -> bool:
+    """Persist the detected API version into an existing saved profile."""
     store = load_store(environ)
     if name not in store["profiles"]:
         return False
-    store["profiles"][name]["api_version"] = norm_ver
-    save_store(store, environ)
+    store["profiles"][name]["api_version"] = normalize_api_version(api_version)
+    _save_store(store, environ)
     return True
 
 
-def remove_profile(name: str, environ: Mapping[str, str] | None = None) -> bool:
-    validate_profile_name(name)
+def remove_profile(name: str, environ: Mapping[str, str] | None = None) -> None:
     store = load_store(environ)
     if name not in store["profiles"]:
-        return False
+        raise ConfigError(f"Profile {name!r} does not exist.")
     del store["profiles"][name]
-    if store.get("default") == name:
-        remaining = sorted(store["profiles"])
-        store["default"] = remaining[0] if remaining else None
-    save_store(store, environ)
-    return True
+    if store["default"] == name:
+        store["default"] = min(store["profiles"], default=None)
+    _save_store(store, environ)
 
 
 def set_default_profile(name: str, environ: Mapping[str, str] | None = None) -> None:
-    validate_profile_name(name)
     store = load_store(environ)
     if name not in store["profiles"]:
         raise ConfigError(f"Profile {name!r} does not exist.")
     store["default"] = name
-    save_store(store, environ)
+    _save_store(store, environ)
 
 
 def list_profiles(environ: Mapping[str, str] | None = None) -> tuple[str | None, list[Profile]]:
     store = load_store(environ)
-    default_name = store.get("default")
-    profiles = [
-        _entry_to_profile(name, entry)
-        for name, entry in sorted(store["profiles"].items())
-    ]
-    return default_name, profiles
+    return store["default"], [_entry_to_profile(n, entry) for n, entry in sorted(store["profiles"].items())]
 
 
 def _entry_to_profile(name: str, entry: Mapping[str, Any]) -> Profile:
-    allow_http = bool(entry.get("allow_http", False))
+    if not entry.get("url"):
+        raise ConfigError(f"Profile {name!r} is missing a URL.")
     try:
-        timeout_val = float(entry.get("timeout", 600.0))
+        timeout = float(entry.get("timeout", 600.0))
     except (TypeError, ValueError) as exc:
         raise ConfigError(f"Profile {name!r} has invalid timeout value.") from exc
-    if "url" not in entry or not entry["url"]:
-        raise ConfigError(f"Profile {name!r} is missing a URL.")
+    allow_http = bool(entry.get("allow_http"))
     return Profile(
         name=name,
         url=normalize_url(str(entry["url"]), allow_http=allow_http),
         api_version=normalize_api_version(entry.get("api_version")),
         api_key=entry.get("api_key") or None,
         token=entry.get("token") or None,
-        legacy_key_param=bool(entry.get("legacy_key_param", False)),
+        legacy_key_param=bool(entry.get("legacy_key_param")),
         ca_bundle=entry.get("ca_bundle") or None,
         allow_http=allow_http,
-        timeout=timeout_val,
+        timeout=timeout,
     )
 
 
@@ -375,128 +271,60 @@ def resolve_profile(
     3. Default saved profile (from XDG ``profiles.json``): uses its URL and credentials.
     4. Operator fallback ``SCIDESKTOP_CLOWDER_URL`` (lowest priority): env-only mode.
     """
-    env = environ if environ is not None else os.environ
-    env_profile = env.get("CLOWDER_PROFILE", "").strip() or None
-    env_clowder_url = env.get("CLOWDER_URL", "").strip() or None
-    env_operator_url = env.get("SCIDESKTOP_CLOWDER_URL", "").strip() or None
-    env_clowder_version = env.get("CLOWDER_VERSION", "").strip() or None
-    env_operator_version = env.get("SCIDESKTOP_CLOWDER_VERSION", "").strip() or None
-    env_api_key = env.get("CLOWDER_API_KEY", "").strip() or None
-    env_token = env.get("CLOWDER_TOKEN", "").strip() or None
-    env_ca_bundle = env.get("CLOWDER_CA_BUNDLE", "").strip() or None
-    env_allow_http = env.get("CLOWDER_ALLOW_HTTP", "").strip().lower() in ("1", "true", "yes")
-    env_legacy = env.get("CLOWDER_LEGACY_KEY_PARAM", "").strip().lower() in ("1", "true", "yes")
+    env = os.environ if environ is None else environ
 
-    selected_name = profile_name or env_profile
-    base_profile: Profile | None = None
-    source_url: str | None = None
-    source_version: str | None = None
+    def var(name: str) -> str | None:
+        return env.get(name, "").strip() or None
 
-    if selected_name:
-        validate_profile_name(selected_name)
+    def flag(name: str) -> bool:
+        return (var(name) or "").lower() in ("1", "true", "yes")
+
+    named = profile_name or var("CLOWDER_PROFILE")
+    explicit_url = url or var("CLOWDER_URL")
+    base: Profile | None = None
+    if named or not explicit_url:
         store = load_store(env)
-        if selected_name not in store["profiles"]:
-            raise ConfigError(f"Profile {selected_name!r} not found.")
-        base_profile = _entry_to_profile(selected_name, store["profiles"][selected_name])
-        eff_allow_http = allow_http if allow_http is not None else base_profile.allow_http
-        if url:
-            explicit_norm = normalize_url(url, allow_http=eff_allow_http)
-            if explicit_norm != base_profile.url:
-                raise ConfigError(
-                    f"--url ({explicit_norm}) does not match profile {selected_name!r} "
-                    f"({base_profile.url}). Omit --profile to connect to a different server "
-                    "so stored profile credentials are not sent to the wrong host."
-                )
-        source_url = base_profile.url
-        source_version = base_profile.api_version
-    elif url or env_clowder_url:
-        # Pure CLI/env mode: never read disk profiles or mix saved credentials.
-        eff_allow_http = allow_http if allow_http is not None else env_allow_http
-        source_url = normalize_url(url or env_clowder_url or "", allow_http=eff_allow_http)
-        source_version = env_clowder_version
-    else:
-        # Try saved default profile before lowest-priority operator SCIDESKTOP_CLOWDER_URL.
-        store = load_store(env)
-        default_name = store.get("default")
-        if default_name and default_name in store["profiles"]:
-            base_profile = _entry_to_profile(default_name, store["profiles"][default_name])
-            eff_allow_http = allow_http if allow_http is not None else base_profile.allow_http
-            source_url = base_profile.url
-            source_version = base_profile.api_version
-        elif env_operator_url:
-            eff_allow_http = allow_http if allow_http is not None else env_allow_http
-            source_url = normalize_url(env_operator_url, allow_http=eff_allow_http)
-            source_version = env_clowder_version or env_operator_version
-        else:
+        name = named or store["default"]
+        if name in store["profiles"]:
+            base = _entry_to_profile(name, store["profiles"][name])
+        elif named:
+            raise ConfigError(f"Profile {named!r} not found.")
+
+    if base is None:
+        server_url = explicit_url or var("SCIDESKTOP_CLOWDER_URL")
+        if not server_url:
             raise ConfigError(
                 "No Clowder server configured. Pass --url, set CLOWDER_URL, "
                 "or add a profile with `clowder profile add <name> --url <url>`."
             )
-
-    eff_version = normalize_api_version(
-        api_version if api_version is not None else (
-            source_version if base_profile is not None else (env_clowder_version or source_version)
+        http_allowed = _first(allow_http, flag("CLOWDER_ALLOW_HTTP"))
+        base = Profile(
+            name="env",
+            url=normalize_url(server_url, allow_http=http_allowed),
+            api_version=var("CLOWDER_VERSION") or (None if explicit_url else var("SCIDESKTOP_CLOWDER_VERSION")),
+            legacy_key_param=flag("CLOWDER_LEGACY_KEY_PARAM"),
+            allow_http=http_allowed,
         )
-    )
-    eff_api_key = (
-        api_key
-        if api_key is not None
-        else (
-            base_profile.api_key
-            if (base_profile is not None and base_profile.api_key)
-            else env_api_key
+    elif url and normalize_url(url, allow_http=_first(allow_http, base.allow_http)) != base.url:
+        raise ConfigError(
+            f"--url ({url}) does not match profile {base.name!r} ({base.url}). Omit --profile to connect "
+            "to a different server so stored profile credentials are not sent to the wrong host."
         )
-    )
-    eff_token = (
-        token
-        if token is not None
-        else (
-            base_profile.token
-            if (base_profile is not None and base_profile.token)
-            else env_token
-        )
-    )
-    eff_legacy = (
-        legacy_key_param
-        if legacy_key_param is not None
-        else (base_profile.legacy_key_param if base_profile is not None else env_legacy)
-    )
-    eff_ca_bundle = _normalize_ca_bundle(
-        ca_bundle
-        if ca_bundle is not None
-        else (base_profile.ca_bundle if (base_profile is not None and base_profile.ca_bundle) else env_ca_bundle)
-    )
-    eff_timeout = (
-        float(timeout)
-        if timeout is not None
-        else (base_profile.timeout if base_profile is not None else 600.0)
-    )
 
-    return Profile(
-        name=base_profile.name if base_profile is not None else "env",
-        url=source_url,
-        api_version=eff_version,
-        api_key=eff_api_key,
-        token=eff_token,
-        legacy_key_param=eff_legacy,
-        ca_bundle=eff_ca_bundle,
-        allow_http=eff_allow_http,
-        timeout=eff_timeout,
-        insecure=bool(insecure),
+    return replace(
+        base,
+        api_version=normalize_api_version(_first(api_version, base.api_version)),
+        api_key=_first(api_key, base.api_key, var("CLOWDER_API_KEY")),
+        token=_first(token, base.token, var("CLOWDER_TOKEN")),
+        legacy_key_param=_first(legacy_key_param, base.legacy_key_param),
+        ca_bundle=_normalize_ca_bundle(_first(ca_bundle, base.ca_bundle, var("CLOWDER_CA_BUNDLE"))),
+        allow_http=_first(allow_http, base.allow_http),
+        timeout=_first(timeout, base.timeout),
+        insecure=insecure,
     )
 
 
-def default_workspace_dir(environ: Mapping[str, str] | None = None) -> Path:
+def default_workspace_dir() -> Path:
     """Return a safe persistent default working directory (never /tmp)."""
-    cwd = Path.cwd()
-    tmp_root = Path(tempfile.gettempdir()).resolve()
-    try:
-        cwd.resolve().relative_to(tmp_root)
-        in_tmp = True
-    except ValueError:
-        in_tmp = False
-    if not in_tmp:
-        return cwd
-    env = environ if environ is not None else os.environ
-    home = env.get("HOME", "").strip()
-    return Path(home) if home else Path.home()
+    cwd = Path.cwd().resolve()
+    return Path.home() if cwd.is_relative_to(Path(tempfile.gettempdir()).resolve()) else cwd

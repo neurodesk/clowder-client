@@ -28,6 +28,8 @@ import io
 import json
 from pathlib import Path
 import re
+import os
+import shlex
 import subprocess
 import sys
 import threading
@@ -348,7 +350,7 @@ try:
     ):
         add = subprocess.run(
             [
-                "/usr/local/bin/clowder",
+                *shlex.split(os.environ.get("CLOWDER_COMMAND", "clowder")),
                 "profile",
                 "add",
                 pname,

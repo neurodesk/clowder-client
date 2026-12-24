@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -23,25 +24,14 @@ class Profile:
     insecure: bool = False  # per-invocation only; never persisted to disk
 
     def secrets(self) -> tuple[str, ...]:
-        vals: list[str] = []
-        if self.api_key:
-            vals.append(self.api_key)
-        if self.token:
-            vals.append(self.token)
-        return tuple(vals)
+        return tuple(s for s in (self.api_key, self.token) if s)
 
     def to_public_dict(self) -> dict[str, Any]:
-        return {
-            "name": self.name,
-            "url": self.url,
-            "api_version": self.api_version,
-            "has_api_key": bool(self.api_key),
-            "has_token": bool(self.token),
-            "legacy_key_param": self.legacy_key_param,
-            "ca_bundle": self.ca_bundle,
-            "allow_http": self.allow_http,
-            "timeout": self.timeout,
-        }
+        public = asdict(self)
+        for name in ("api_key", "token"):
+            public[f"has_{name}"] = bool(public.pop(name))
+        del public["connect_timeout"], public["insecure"]
+        return public
 
 
 @dataclass(frozen=True)
@@ -52,28 +42,14 @@ class ServerInfo:
     user: str | None = None
     authenticated: bool = False
 
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
 
 @dataclass(frozen=True)
-class Space:
+class Group:
+    """A Clowder v1 Space or Collection."""
+
     id: str
     name: str
     description: str = ""
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
-
-@dataclass(frozen=True)
-class Collection:
-    id: str
-    name: str
-    description: str = ""
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
 
 
 @dataclass(frozen=True)
@@ -82,20 +58,6 @@ class Dataset:
     name: str
     description: str = ""
     created: str | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
-
-@dataclass(frozen=True)
-class RemoteFolder:
-    id: str
-    name: str
-    rel_path: str  # normalized POSIX path inside dataset, e.g. "raw/ch1"
-    parent_id: str | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
 
 
 @dataclass(frozen=True)
@@ -109,9 +71,6 @@ class RemoteFile:
     version_id: str | None = None
     content_type: str | None = None
     created: str | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
 
 
 @dataclass
@@ -145,12 +104,9 @@ class TransferSummary:
         return not any(item.action == "error" for item in self.items)
 
     def counts(self) -> dict[str, int]:
-        counts: dict[str, int] = {}
-        for item in self.items:
-            counts[item.action] = counts.get(item.action, 0) + 1
-        return counts
+        return dict(Counter(item.action for item in self.items))
 
-    def to_dict(self) -> dict[str, Any]:
+    def _header(self) -> dict[str, Any]:
         return {
             "operation": self.operation,
             "api_version": self.api_version,
@@ -159,6 +115,11 @@ class TransferSummary:
             "dry_run": self.dry_run,
             "ok": self.ok,
             "counts": self.counts(),
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            **self._header(),
             "items": [i.to_dict() for i in self.items],
             "metadata_files": self.metadata_files,
             "warnings": self.warnings,
@@ -172,13 +133,7 @@ class TransferSummary:
             if i.action == "error"
         ]
         return {
-            "operation": self.operation,
-            "api_version": self.api_version,
-            "dataset_id": self.dataset_id,
-            "local_dir": self.local_dir,
-            "dry_run": self.dry_run,
-            "ok": self.ok,
-            "counts": self.counts(),
+            **self._header(),
             "total_items": len(self.items),
             "error_count": len(errors),
             "errors": errors[:max_errors],
