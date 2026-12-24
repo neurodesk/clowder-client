@@ -70,8 +70,6 @@ class _MockClowderState:
         self.v1_inject_evil_id = False
         self.v1_duplicate_files = False
         self.v1_shared_prefix_duplicates = False
-        self.v1_server_max_page = 100
-        self.v1_when_seen: list[str] = []
         self.v2_bare_list = False
         self.v2_server_max_page = 100
         self.v2_fail_once_503 = False
@@ -228,18 +226,11 @@ def _make_mock_handler(state: _MockClowderState):
                     self._send_json(200, state.v1_collections)
                     return
                 if sub == "/api/datasets":
-                    limit = min(int((query.get("limit") or ["12"])[0]), state.v1_server_max_page)
-                    when = (query.get("when") or ["a"])[0]
-                    date_cursor = (query.get("date") or [None])[0]
-                    if date_cursor:
-                        state.v1_when_seen.append(when)
+                    limit = int((query.get("limit") or ["12"])[0])
+                    if "date" in query:
+                        self._send_json(500, {"status": "error", "exception": "Unparseable date"})
+                        return
                     items = sorted(state.v1_datasets.values(), key=lambda d: d["created"], reverse=True)
-                    if date_cursor:
-                        if when == "a":
-                            # Upstream Datasets.scala: nextPage=(w=="a") fetches older records
-                            items = [d for d in items if d["created"] < date_cursor]
-                        else:
-                            items = [d for d in items if d["created"] > date_cursor]
                     self._send_json(200, items[:limit])
                     return
                 if sub.startswith("/api/datasets/") and sub.endswith("/folders"):
@@ -347,7 +338,9 @@ def _make_mock_handler(state: _MockClowderState):
                     skip = int((query.get("skip") or ["0"])[0])
                     limit = min(int((query.get("limit") or ["10"])[0]), state.v2_server_max_page)
                     all_f = [f for f in state.v2_folders.get(ds_id, []) if f.get("parent_folder") == parent]
-                    page = all_f[skip : skip + limit]
+                    page = [
+                        {k: v for k, v in f.items() if k != "parent_folder"} for f in all_f[skip : skip + limit]
+                    ]
                     self._send_json(
                         200,
                         {"metadata": {"skip": skip, "limit": limit, "total_count": len(all_f)}, "data": page},
@@ -526,6 +519,9 @@ def _make_mock_handler(state: _MockClowderState):
                 if not self._check_v2_auth():
                     self._send_json(401, {"detail": "Not authenticated"})
                     return
+                if "Authorization" not in self.headers:
+                    self._send_json(403, {"detail": "Not authenticated"})
+                    return
                 fid = path[len(state.v2_prefix):].split("/")[4]
                 parts = _parse_multipart(self.headers["Content-Type"], body)
                 assert "file" in parts
@@ -575,9 +571,7 @@ class ClowderSyncTests(unittest.TestCase):
         self.server.server_close()
         self.tmpdir.cleanup()
 
-    def test_v1_detect_multipage_pull_push_and_legacy_auth(self) -> None:
-        # Force real multi-page pagination (server max page = 2 across 3 datasets)
-        self.state.v1_server_max_page = 2
+    def test_v1_detect_list_pull_push_and_legacy_auth(self) -> None:
         prof = Profile(name="v1", url=self.v1_url, api_key=self.state.v1_key)
         client = create_client(prof)
         try:
@@ -589,10 +583,8 @@ class ClowderSyncTests(unittest.TestCase):
 
             self.assertEqual([s.id for s in client.list_spaces()], ["sp1"])
             self.assertEqual([c.id for c in client.list_collections()], ["col1"])
-            ds_list = client.list_datasets(limit=3)
-            self.assertEqual([d.id for d in ds_list], ["ds1", "ds2", "ds3"])
-            # Verified upstream direction: when=a requests older records
-            self.assertTrue(self.state.v1_when_seen and all(w == "a" for w in self.state.v1_when_seen))
+            self.assertEqual([d.id for d in client.list_datasets()], ["ds1", "ds2", "ds3"])
+            self.assertEqual([d.id for d in client.list_datasets(limit=2)], ["ds1", "ds2"])
 
             # Pull dry-run, real pull with nested folder reconstruction, and skip-unchanged re-pull
             dest = self.root / "v1_pull"
@@ -722,7 +714,7 @@ class ClowderSyncTests(unittest.TestCase):
         # Force multi-page v2 pagination (server max page = 1) + transient 503 retry
         self.state.v2_server_max_page = 1
         self.state.v2_fail_once_503 = True
-        prof = Profile(name="v2", url=self.v2_url, api_key=self.state.v2_key)
+        prof = Profile(name="v2", url=self.v2_url, token=self.state.v2_token)
         client = create_client(prof)
         try:
             self.assertEqual(client.api_version, "2")
@@ -760,6 +752,12 @@ class ClowderSyncTests(unittest.TestCase):
             updated_item = [i for i in upd.items if i.action == "updated"][0]
             self.assertEqual(updated_item.version_num, 2)
             self.assertEqual(self.state.v2_blobs["v2file1"], b"v2 notes updated!\n")
+
+            # A server that wants a token to replace a file says so when given an API key.
+            keyed = create_client(Profile(name="k", url=self.v2_url, api_version="2", api_key=self.state.v2_key))
+            with self.assertRaisesRegex(AuthError, "--token-stdin"):
+                keyed.update_file_version("v2file1", dest / "notes.txt", dataset_id="v2ds1")
+            keyed.transport.close()
 
             # Folder listing 500 during nested push MUST fail closed (never duplicate folders)
             self.state.v2_folders_500 = True
@@ -1160,7 +1158,7 @@ class ClowderSyncTests(unittest.TestCase):
             client.transport.close()
 
     def test_final_review_regressions_zarr_dups_midupload_mutation_and_preextract_flush(self) -> None:
-        prof = Profile(name="v2", url=self.v2_url, api_version="2", api_key=self.state.v2_key)
+        prof = Profile(name="v2", url=self.v2_url, api_version="2", token=self.state.v2_token)
         client = create_client(prof)
         try:
             # 1. Duplicate planned remote paths (e.g. extracted .ome.zarr + .ome.zarr.zip
